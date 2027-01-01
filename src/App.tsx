@@ -3,7 +3,7 @@ import { Auth, Join } from './Auth.tsx'
 import { Board } from './Board.tsx'
 import { demo, live, sb, type Data, type Store } from './lib/store.ts'
 
-const isDemo = location.hash === '#demo'
+const isDemo = /^#demo\d*$/.test(location.hash)
 
 export function App() {
   const [user, setUser] = useState<string | null | undefined>(isDemo ? 'demo' : undefined)

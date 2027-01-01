@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Camera } from './Camera.tsx'
-import { Scene } from './Scene.tsx'
-import { DAYS, dateToDay, dayToDate, goal, LABEL, niceDate, NONE, status, type Kind } from './lib/rules.ts'
+import { PLATE, Scene } from './Scene.tsx'
+import { DAYS, dateToDay, dayToDate, goal, LABEL, niceDate, NONE, reached, status, type Kind } from './lib/rules.ts'
 import { sb, type Data, type Store } from './lib/store.ts'
 
 const nf = (n: number) => n.toLocaleString('de-DE')
 const KINDS: Kind[] = ['push', 'pull']
+// Name, erster Challenge-Tag und Länge jedes Monats
+const MONTHS = Array.from({ length: 12 }, (_, m) => [
+  new Date(Date.UTC(2027, m, 1)).toLocaleDateString('de-DE', { timeZone: 'UTC', month: 'short' }).slice(0, 3),
+  dateToDay(new Date(Date.UTC(2027, m, 1)).toISOString().slice(0, 10)),
+  new Date(Date.UTC(2027, m + 1, 0)).getUTCDate(),
+] as const)
 
 export function Board({ store, data, reload, error, demo }: { store: Store; data: Data; reload: () => Promise<void>; error: string; demo: boolean }) {
   const [camera, setCamera] = useState<Kind | null>(null)
@@ -21,6 +27,7 @@ export function Board({ store, data, reload, error, demo }: { store: Store; data
   })
   const me = people.find(p => p.me)!
   const g = goal(today)
+  const next = KINDS.find(k => me.now[k] < g[k])
   const alive = people.filter(p => !p.st.out)
 
   const save = async (day: number, kind: Kind, reps: number, source: 'camera' | 'manual') => {
@@ -37,21 +44,20 @@ export function Board({ store, data, reload, error, demo }: { store: Store; data
   return (
     <main className="board">
       {(error || note) && <p role="alert" className="error top">{note || `Gerade keine Verbindung: ${error}`}</p>}
-      <section className="panel scene">
-        <Scene today={today} climbers={people.map(p => ({ slot: p.slot, name: p.me ? 'Du' : p.name, level: p.st.level, out: p.st.out, done: p.st.doneToday, me: p.me }))} />
-        <h1>{over ? 'Geschafft' : `Tag ${today}`}</h1>
-        <p className="date">{niceDate(today)}</p>
-      </section>
+      <header><h1>{over ? 'Geschafft' : `Tag ${today}`}</h1><p>{niceDate(today)}</p></header>
+      <Scene today={today} progress={(Math.min(me.now.push, g.push) + Math.min(me.now.pull, g.pull)) / today}
+        climbers={people.map(p => ({ slot: p.slot, name: p.me ? 'Du' : p.name, level: p.st.level, out: p.st.out, done: p.st.doneToday, me: p.me }))} />
 
-      <section className="duo" aria-label="Heute">
-        {KINDS.map(k => {
+      <section className="today" aria-label="Heute">
+        {KINDS.filter(k => g[k] > 0).map(k => {
           const ok = me.now[k] >= g[k]
           return (
-            <div key={k} className={`half ${k}${ok ? ' ok' : ''}`}>
+            <div key={k}>
               <h2>{LABEL[k]}</h2>
-              <p className="num"><b>{me.now[k]}</b><span>von {g[k]}</span></p>
+              <p className="score"><b>{me.now[k]}</b> von {g[k]}</p>
+              <div className={`ticks${g[k] > 60 ? ' tight' : ''}`} aria-hidden="true">{Array.from({ length: g[k] }, (_, i) => <i key={i} className={i < me.now[k] ? 'd' : ''} />)}</div>
               {!over && <div className="acts">
-                <button className={ok ? '' : 'go'} onClick={() => setCamera(k)}>Kamera</button>
+                <button className={k === next ? 'go' : ''} onClick={() => setCamera(k)}>{ok ? 'Mehr mit Kamera' : 'Mit Kamera zählen'}</button>
                 <button onClick={() => setManual(k)}>Eintragen</button>
               </div>}
             </div>
@@ -59,31 +65,33 @@ export function Board({ store, data, reload, error, demo }: { store: Store; data
         })}
       </section>
 
-      {me.st.out && <p className="panel banner">Du bist raus seit Tag {me.st.out}. Deine Wiederholungen zählen weiter für die Jahressumme.</p>}
-      {me.st.missing.length > 0 && <p className="panel banner">Noch nachtragen bis {niceDate(dateToDay(data.backfillUntil))}: {me.st.missing.map(n => `Tag ${n}`).join(', ')}</p>}
+      {me.st.out && <p className="notice">Du bist raus seit Tag {me.st.out}. Deine Wiederholungen zählen weiter für die Jahressumme.</p>}
+      {me.st.missing.length > 0 && <p className="notice">Noch nachtragen bis {niceDate(dateToDay(data.backfillUntil))}: {me.st.missing.map(n => `Tag ${n}`).join(', ')}</p>}
 
-      <section className="panel team">
+      <section className="team">
         <h2>{people.length < 3 ? `${people.length} von 3 dabei` : alive.length === 3 ? 'Alle noch drin' : `Noch ${alive.length} von 3 drin`}</h2>
         <ul>{[...people].sort((a, b) => b.st.level - a.st.level || Number(!!a.st.out) - Number(!!b.st.out)).map(p => (
           <li key={p.id} className={p.st.out ? 'out' : ''}>
+            <svg viewBox="-10 -10 20 20" aria-hidden="true"><circle r="10" fill={PLATE[p.slot % 3]} /><circle r="2.6" /></svg>
             <strong>{p.me ? `${p.name} (du)` : p.name}</strong>
             <span className="state">{p.st.out ? `raus an Tag ${p.st.out}` : p.st.doneToday ? 'heute fertig' : p.st.missing.length ? 'trägt noch nach' : `heute ${p.now.push}/${g.push} und ${p.now.pull}/${g.pull}`}</span>
             <span className="sum">{nf(p.st.sum.push)} Liegestütze, {nf(p.st.sum.pull)} Klimmzüge</span>
           </li>))}</ul>
       </section>
 
-      <section className="panel year">
+      <section className="year">
         <h2>Dein Jahr</h2>
-        <div className="grid" role="img" aria-label={`${me.st.level} Tage am Stück geschafft, noch ${DAYS - today} Tage`}>
-          {Array.from({ length: DAYS }, (_, i) => {
-            const n = i + 1, t = me.days.get(n) ?? NONE, done = t.push >= goal(n).push && t.pull >= goal(n).pull
-            return <i key={n} title={`Tag ${n}: ${t.push} + ${t.pull}`} className={done ? 'd' : n === today ? 't' : n < today ? 'x' : ''} />
-          })}
+        <div className="months" role="img" aria-label={`${me.st.level} Tage am Stück geschafft, noch ${DAYS - today} Tage`}>
+          {MONTHS.map(([name, from, len]) => <div key={name}><span>{name}</span>
+            {Array.from({ length: len }, (_, i) => {
+              const n = from + i, t = me.days.get(n) ?? NONE
+              return <i key={n} title={`Tag ${n}: ${t.push} + ${t.pull}`} className={reached(n, t) ? 'd' : n === today ? 't' : n < today ? 'x' : ''} />
+            })}</div>)}
         </div>
-        {today < DAYS && <p>Morgen: {goal(today + 1).push} Liegestütze und {goal(today + 1).pull} Klimmzüge</p>}
+        {today < DAYS && <p className="dim">Morgen {goal(today + 1).push} Liegestütze und {goal(today + 1).pull} Klimmzüge</p>}
       </section>
 
-      {data.mine.length > 0 && <section className="panel log">
+      {data.mine.length > 0 && <section className="log">
         <h2>Deine Sätze</h2>
         <ul>{data.mine.map(e => (
           <li key={e.id}>

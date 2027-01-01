@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { berlinDate, dateToDay, dayToDate, goal, type Kind, type Totals } from './rules.ts'
+import { berlinDate, DAYS, dateToDay, dayToDate, goal, type Kind, type Totals } from './rules.ts'
 
 export type Source = 'camera' | 'manual'
 export type Profile = { id: string; name: string; slot: number }
@@ -51,12 +51,12 @@ export const live = (me: string): Store => ({
   },
 })
 
-/** Vorführmodus (#demo): Tag 47 mit erfundenen Ständen, speichert nichts. */
+/** Vorführmodus (#demo, oder #demo300 für einen anderen Tag): Tag 47 mit erfundenen Ständen, speichert nichts. */
 export function demo(): Store {
-  const day = 47, iso = dayToDate(day)
+  const day = Math.max(1, Math.min(DAYS, Number(location.hash.slice(5)) || 47)), iso = dayToDate(day)
   const profiles = [{ id: 'a', name: 'Milo', slot: 0 }, { id: 'b', name: 'Kollege A', slot: 1 }, { id: 'c', name: 'Kollege B', slot: 2 }]
   const hist = (to: number) => new Map(Array.from({ length: to }, (_, i) => [i + 1, goal(i + 1)]))
-  const daily: Data['daily'] = new Map([['a', hist(46)], ['b', hist(47)], ['c', hist(43)]])
+  const daily: Data['daily'] = new Map([['a', hist(day - 1)], ['b', hist(day)], ['c', hist(Math.max(0, day - 4))]])
   let mine: Entry[] = []
   let id = 0
   const cbs = new Set<() => void>()
@@ -67,7 +67,7 @@ export function demo(): Store {
   const add = async (_: number, kind: Kind, reps: number, source: Source) => {
     mine = [{ id: String(++id), day: iso, kind, reps, source, created_at: new Date().toISOString() }, ...mine]; bump(kind, reps)
   }
-  void add(day, 'push', 14, 'camera')
+  if (day > 30) void add(day, 'push', 14, 'camera')
   return {
     today: () => iso, add,
     load: async () => ({ me: 'a', profiles, daily: new Map(daily), mine, backfillUntil: '2027-01-07' }),

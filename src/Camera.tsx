@@ -52,14 +52,14 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
       if (!pts) return
       const ok = (i: number) => (pts[i].visibility ?? 1) > 0.5, u = Math.max(w, h) / 160
       x.lineCap = 'round'
-      for (const [color, width] of [['#0b0b0b', u * 2.4], ['#ffffff', u * 1.2]] as const) {
+      for (const [color, width] of [['#000000', u * 1.6], ['#ffffff', u * 0.8]] as const) {
         x.strokeStyle = color; x.lineWidth = width; x.beginPath()
         for (const [a, b] of BONES) if (ok(a) && ok(b)) { x.moveTo(pts[a].x * w, pts[a].y * h); x.lineTo(pts[b].x * w, pts[b].y * h) }
         x.stroke()
       }
       for (const i of JOINTS) if (ok(i)) {
-        x.beginPath(); x.arc(pts[i].x * w, pts[i].y * h, u * 2, 0, 7)
-        x.fillStyle = '#ff3b1f'; x.fill(); x.lineWidth = u * 0.7; x.strokeStyle = '#0b0b0b'; x.stroke()
+        x.beginPath(); x.arc(pts[i].x * w, pts[i].y * h, u * 1.3, 0, 7)
+        x.fillStyle = '#ffffff'; x.fill(); x.lineWidth = u * 0.4; x.strokeStyle = '#000000'; x.stroke()
       }
     }
     ;(async () => {
@@ -112,8 +112,8 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
         <canvas ref={canvas} />
         <div className="depth" aria-hidden="true"><i style={{ height: `${frame.depth * 100}%` }} /></div>
       </div>
-      <div className="panel count">
-        <p className="num" aria-live="polite"><b key={n}>{n}</b><span>{LABEL[kind]}, {left ? `noch ${left}` : 'Tagesziel geschafft'}</span></p>
+      <div className="count">
+        <p className="reps" aria-live="polite"><b>{n}</b> {LABEL[kind]}, {left ? `noch ${left}` : 'Tagesziel geschafft'}</p>
         <p className="hint">{error || frame.hint}</p>
         <div className="acts">
           <button className="go" disabled={busy} onClick={finish}>{n ? 'Satz speichern' : 'Zurück'}</button>

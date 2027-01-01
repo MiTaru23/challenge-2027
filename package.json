@@ -10,8 +10,7 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@fontsource/dela-gothic-one": "^6.0.1",
-    "@fontsource/zen-kaku-gothic-new": "^6.0.1",
+    "@fontsource/barlow": "^6.0.3",
     "@mediapipe/tasks-vision": "^1.5.0",
     "@supabase/supabase-js": "^2.121.0",
     "react": "^19.3.1",

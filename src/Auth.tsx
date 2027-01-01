@@ -11,12 +11,12 @@ const DE: Record<string, string> = {
 function Frame({ children }: { children: ReactNode }) {
   return (
     <main className="auth">
-      <div className="panel scene"><Scene today={4} climbers={[
+      <header><h1>Challenge 2027</h1></header>
+      <Scene today={4} progress={0.4} climbers={[
         { slot: 0, name: '', level: 3, out: null, done: false, me: true },
         { slot: 1, name: '', level: 4, out: null, done: true, me: false },
         { slot: 2, name: '', level: 2, out: null, done: false, me: false }]} />
-        <h1>Challenge 2027</h1></div>
-      <div className="panel form">{children}</div>
+      {children}
     </main>
   )
 }
