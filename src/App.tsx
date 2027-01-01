@@ -26,6 +26,8 @@ function Member({ user }: { user: string }) {
   }, [store])
   useEffect(() => {
     void reload()
+    // Browser bitten, den Login bei wenig Speicherplatz nicht wegzuräumen
+    if (!isDemo) void navigator.storage?.persist?.().catch(() => {})
     const wake = () => { if (!document.hidden) void reload() }
     document.addEventListener('visibilitychange', wake)
     const off = store.subscribe(() => void reload())

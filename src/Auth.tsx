@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Scene } from './Scene.tsx'
-import { sb } from './lib/store.ts'
+import { sb, logout } from './lib/store.ts'
 
 const DE: Record<string, string> = {
   'Invalid login credentials': 'E-Mail oder Passwort stimmt nicht.',
@@ -72,7 +72,7 @@ export function Join({ onDone }: { onDone: () => void }) {
         <label>Einladungscode<input name="code" autoComplete="off" autoCapitalize="none" required /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <button className="go" disabled={busy}>Mitmachen</button>
-        <button type="button" onClick={() => sb.auth.signOut()}>Ausloggen</button>
+        <button type="button" onClick={() => logout()}>Ausloggen</button>
       </form>
     </Frame>
   )

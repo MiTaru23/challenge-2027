@@ -3,7 +3,7 @@ import { Camera } from './Camera.tsx'
 import { Face, Person, Sets } from './Person.tsx'
 import { Scene } from './Scene.tsx'
 import { DAYS, dateToDay, goal, LABEL, niceDate, NONE, reached, status, type Kind } from './lib/rules.ts'
-import { KEEP_DAYS, QUOTA, sb, type Data, type Entry, type Store } from './lib/store.ts'
+import { KEEP_DAYS, QUOTA, type Data, type Entry, type Store, logout } from './lib/store.ts'
 
 const nf = (n: number) => n.toLocaleString('de-DE')
 const KINDS: Kind[] = ['push', 'pull']
@@ -114,7 +114,7 @@ export function Board({ store, data, reload, error, demo }: { store: Store; data
       </section>}
 
       <footer><p>{demo ? 'Vorführung mit erfundenen Ständen, hier wird nichts gespeichert.' : `Videos werden nach ${KEEP_DAYS} Tagen gelöscht. Speicher: ${Math.round(data.used / 1e6)} von ${QUOTA / 1e6} MB.`}</p>
-        {!demo && <button onClick={() => sb.auth.signOut()}>Ausloggen</button>}</footer>
+        {!demo && <button onClick={() => logout()}>Ausloggen</button>}</footer>
       {shown && <Person store={store} name={shown.name} state={stateOf(shown)} slot={shown.slot} face={shown.face} me={shown.me} iso={iso}
         entries={data.entries.filter(e => e.user_id === shown.id)} onClose={() => setOpen(null)} onChange={reload} />}
     </main>

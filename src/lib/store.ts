@@ -22,6 +22,8 @@ export const hasVideo = (e: Entry) => !!e.video && Date.now() - Date.parse(e.cre
 
 // Der Publishable Key ist öffentlich, geschützt wird über die Regeln in supabase/schema.sql.
 export const sb = createClient('https://xvnpybncichryfdtyzgn.supabase.co', 'sb_publishable_GfqZGm1O_NuYfNpgbO0HeQ_OXIiZlm8')
+/** Nur dieses Gerät abmelden, ohne scope wären alle Geräte raus. */
+export const logout = () => sb.auth.signOut({ scope: 'local' })
 
 type Daily = { user_id: string; day: string; push: number; pull: number }
 function check<T>(r: { data: T; error: { message: string } | null }): NonNullable<T> {
