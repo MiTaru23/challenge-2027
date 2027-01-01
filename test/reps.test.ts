@@ -1,15 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { RepCounter, type P } from '../src/lib/reps.ts'
 
 // Baut eine Pose mit gewünschtem Ellbogenwinkel; hands = Hände unter oder über den Schultern.
-function pose(deg: number, hands: 'below' | 'above', o: { nose?: number; vis?: number; standing?: boolean } = {}) {
+// Beim Liegestütz (below) stehen die Hände fest auf y = 0.9 und der Körper sinkt. Mit wave bewegen sich nur die Hände.
+function pose(deg: number, hands: 'below' | 'above', o: { nose?: number; vis?: number; standing?: boolean; wave?: boolean } = {}) {
   const pts: P[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0.5, z: 0, visibility: 0 }))
   const dir = hands === 'below' ? 1 : -1, half = ((deg / 2) * Math.PI) / 180, v = o.vis ?? 1
+  const y = hands === 'below' && !o.wave && !o.standing ? 0.9 - 0.4 * Math.sin(half) : 0.5
   for (const [side, s, e, w] of [[-1, 11, 13, 15], [1, 12, 14, 16]]) {
-    pts[s] = { x: side * 0.1, y: 0.5, z: 0, visibility: v }
-    pts[e] = { x: side * (0.1 + 0.2 * Math.cos(half)), y: 0.5 + dir * 0.2 * Math.sin(half), z: 0, visibility: v }
-    pts[w] = { x: side * 0.1, y: 0.5 + dir * 0.4 * Math.sin(half), z: 0, visibility: v }
+    pts[s] = { x: side * 0.1, y, z: 0, visibility: v }
+    pts[e] = { x: side * (0.1 + 0.2 * Math.cos(half)), y: y + dir * 0.2 * Math.sin(half), z: 0, visibility: v }
+    pts[w] = { x: side * 0.1, y: y + dir * 0.4 * Math.sin(half), z: 0, visibility: v }
   }
   if (o.nose !== undefined) pts[0] = { x: 0, y: o.nose, z: 0, visibility: 1 }
   if (hands === 'above') for (const i of [23, 24]) pts[i] = { x: 0, y: 0.9, z: 0, visibility: 1 }
@@ -55,4 +58,56 @@ test('Kinn über der Stange zählt, kurzes Loslassen nicht', () => {
   for (const [deg, nose, n] of [[170, 0.4, 10], [115, 0.1, 2]]) for (let i = 0; i < n; i++) { const p = pose(deg, 'above', { nose }); drop.update(p, p, (t += 66)) }
   drop.update(undefined, undefined, t + 66)
   assert.equal(drop.count, 0)
+})
+test('Arme beugen ohne dass der Körper sinkt, ist kein Liegestütz', () => {
+  assert.equal(run(new RepCounter('push'), [170, 80, 170, 60, 170], 'below', { wave: true }), 0)
+})
+test('Unten ablegen und erst nach langer Pause hochkommen zählt nicht', () => {
+  const c = new RepCounter('push')
+  run(c, [170], 'below')
+  run(c, Array(20).fill(80), 'below')
+  assert.equal(run(c, [170], 'below'), 0)
+  assert.equal(run(c, [80, 170], 'below'), 1)
+})
+test('Kurzer Aussetzer unten bricht die Wiederholung nicht ab', () => {
+  const c = new RepCounter('push')
+  let t = 0
+  const step = (deg: number | null, n: number) => { for (let i = 0; i < n; i++) { t += 66; const p = deg === null ? undefined : pose(deg, 'below'); c.update(p, p, t) } }
+  step(170, 8); step(80, 5); step(null, 8); step(170, 5)
+  assert.equal(c.count, 1)
+})
+test('Hinweise sagen, wohin mit dem Handy', () => {
+  const c = new RepCounter('push')
+  assert.match(c.update(undefined, undefined, 0).hint, /1 m vor dich/)
+  const cut = pose(170, 'below', { vis: 0.2 }); cut[15].y = cut[16].y = 1.2
+  assert.match(c.update(cut, cut, 50).hint, /weiter weg/)
+  // Dreimal nur halb runter: sagen, warum nichts zählt.
+  const half = new RepCounter('push')
+  assert.equal(run(half, [170, 110, 170, 110, 170, 110, 170], 'below'), 0)
+  const p = pose(170, 'below')
+  assert.match(half.update(p, p, (run as any).t + 50).hint, /tiefer gehen/)
+})
+
+// Echte Körperpunkte (lite-Modell, 15 Bilder/s) aus Aufnahmen von vorne, Anzahl an den Bildern nachgezählt.
+// Je Bild: Zeit in ms, dann für 9 Punkte Bild x, y, Sichtbarkeit und Welt x, y, z in Hundertsteln.
+const POINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24]
+const clips: { name: string; reps: number; frames: number[][] }[] = JSON.parse(readFileSync(new URL('./fixtures/front.json', import.meta.url), 'utf8'))
+function replay(frames: number[][], squash = 1) {
+  const c = new RepCounter('push'), base = frames[0]
+  for (const f of frames) {
+    if (f.length === 1) { c.update(undefined, undefined, f[0]); continue }
+    const empty = () => Array.from({ length: 33 }, (): P => ({ x: 0, y: 0, z: 0, visibility: 0 })), img = empty(), world = empty()
+    const at = (i: number) => (base[i] + squash * (f[i] - base[i])) / 100
+    POINTS.forEach((k, n) => {
+      const o = 1 + n * 6
+      img[k] = { x: at(o), y: at(o + 1), z: 0, visibility: f[o + 2] / 100 }
+      world[k] = { x: at(o + 3), y: at(o + 4), z: at(o + 5), visibility: f[o + 2] / 100 }
+    })
+    c.update(img, world, f[0])
+  }
+  return c.count
+}
+for (const { name, reps, frames } of clips) test(`Von vorne: ${name} ergibt ${reps}`, () => assert.equal(replay(frames), reps))
+test('Von vorne: dieselben Aufnahmen auf 40 % Tiefe gestaucht zählen nicht', () => {
+  for (const { frames } of clips) assert.equal(replay(frames, 0.4), 0)
 })
