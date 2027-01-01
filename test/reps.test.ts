@@ -147,3 +147,12 @@ test('Beim Zählen springt der Hinweis nicht kurz auf „Tiefer“', () => {
   assert.equal(f.depth, 0)
   assert.equal(f.hint, 'Los')
 })
+test('Kniebeugen und Hampelmänner zählen nicht, wenn die Beine senkrecht unter dem Körper sind', () => {
+  const c = new RepCounter('push')
+  for (let t = 0; t < 8000; t += 50) {
+    const p = pose(125 + 45 * Math.cos((t / 1000) * Math.PI), 'below')
+    for (const [i, x, y] of [[23, -0.05, 0.75], [24, 0.05, 0.75], [25, -0.05, 0.95], [26, 0.05, 0.95]]) p[i] = { x, y, z: 0, visibility: 1 }
+    c.update(p, p, t)
+  }
+  assert.equal(c.count, 0)
+})

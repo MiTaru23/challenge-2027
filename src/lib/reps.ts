@@ -56,7 +56,7 @@ export class RepCounter {
 
   private push(img: P[], world: P[], arms: Arm[], t: number): Frame {
     const shoulder = mean(arms, a => img[a[0]].y), wrist = mean(arms, a => img[a[2]].y)
-    if (wrist < shoulder) return this.lost('In die Liegestützposition', t)
+    if (wrist < shoulder || standing(img)) return this.lost('In die Liegestützposition', t)
     const gap = t - this.seenAt
     const first = this.smooth === null, k = this.mix(t), s = this.elbow(world, arms, k, t)
     const height = mean(arms, a => world[a[2]].y - world[a[0]].y)
@@ -169,6 +169,14 @@ function placement(img: P[] | undefined) {
   if (!img) return 'Handy gut 1 m vor dich stellen, Kopf und Hände im Bild'
   const cut = [11, 12, 15, 16].some(i => img[i].x < 0 || img[i].x > 1 || img[i].y < 0 || img[i].y > 1)
   return cut ? CLOSE : 'Arme und Schultern ins Bild'
+}
+
+/** Sicher im Stehen: Hüfte und Knie klar zu sehen und senkrecht unter den Schultern. Sonst zählen Hampelmänner und Kniebeugen. */
+function standing(img: P[]) {
+  if (![11, 12, 23, 24, 25, 26].every(i => (img[i].visibility ?? 1) > 0.7)) return false
+  const mid = (i: number) => ({ x: (img[i].x + img[i + 1].x) / 2, y: (img[i].y + img[i + 1].y) / 2 })
+  const s = mid(11), h = mid(23), k = mid(25), down = h.y - s.y, torso = Math.hypot(h.x - s.x, down)
+  return down > 0.9 * torso && down > 0.9 * Math.hypot(img[11].x - img[12].x, img[11].y - img[12].y) && k.y - h.y > 0.1 * torso
 }
 
 /** Steht oder kniet die Person? Von vorne oft nur geraten, deshalb allein für den Hinweis, nie fürs Zählen. */
