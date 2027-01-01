@@ -111,3 +111,39 @@ for (const { name, reps, frames } of clips) test(`Von vorne: ${name} ergibt ${re
 test('Von vorne: dieselben Aufnahmen auf 40 % Tiefe gestaucht zählen nicht', () => {
   for (const { frames } of clips) assert.equal(replay(frames, 0.4), 0)
 })
+
+test('Bei 7,5 Bildern/s zählen die Frontaufnahmen in beiden Abtastphasen', () => {
+  for (const { name, reps, frames } of clips) {
+    for (const phase of [0, 1]) {
+      const sparse = frames.filter((_, i) => i % 2 === phase)
+      assert.equal(replay(sparse), reps, name)
+      assert.equal(replay(sparse, 0.5), 0, name)
+    }
+  }
+})
+
+test('Anderer Bildausschnitt bei gestreckten Armen setzt die Startposition neu', () => {
+  const c = new RepCounter('push')
+  const start = pose(170, 'below')
+  c.update(start, start, 0)
+  let t = 0
+  for (const deg of [170, 170, 80, 80, 80, 170, 170, 170]) {
+    const world = pose(deg, 'below')
+    const img = world.map(p => ({ ...p, y: 0.9 + (p.y - 0.9) * 0.6 }))
+    c.update(img, world, t += 66)
+    if (deg === 80) assert.equal(c.count, 0)
+  }
+  assert.equal(c.count, 1)
+})
+
+test('Beim Zählen springt der Hinweis nicht kurz auf „Tiefer“', () => {
+  const c = new RepCounter('push')
+  const top = pose(170, 'below'), low = pose(80, 'below')
+  c.update(top, top, 0)
+  c.update(low, low, 300)
+  const shifted = top.map(p => ({ ...p, y: 0.9 + (p.y - 0.9) * 0.7 }))
+  const f = c.update(shifted, top, 600)
+  assert.equal(f.count, 1)
+  assert.equal(f.depth, 0)
+  assert.equal(f.hint, 'Los')
+})

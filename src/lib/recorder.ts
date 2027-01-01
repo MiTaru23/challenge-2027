@@ -1,13 +1,13 @@
 // Nimmt einen Satz klein und ohne Ton auf: Kamerabild plus Skelett, rund 2 MB pro Minute.
 const TYPES = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm']
-const LONG = 480, FPS = 15, BITRATE = 250_000, PAUSE_MS = 4000
+const LONG = 480, INTERVAL_MS = 1000 / 15, BITRATE = 250_000, PAUSE_MS = 4000
 
 export class SetRecorder {
   private canvas = document.createElement('canvas')
   private rec: MediaRecorder | null = null
   private chunks: Blob[] = []
   private result: Promise<Blob | null> | null = null
-  private drawn = 0
+  private nextDraw: number | null = null
   private tracked = 0
 
   /** Für jedes ausgewertete Kamerabild aufrufen. Startet erst, wenn jemand im Bild ist. */
@@ -15,8 +15,11 @@ export class SetRecorder {
     if (this.result) return
     if (tracked) this.tracked = now
     if (!this.rec && !tracked) return
-    if (now - this.drawn < 1000 / FPS - 4) return
-    this.drawn = now
+    // Am Takt bleiben, auch wenn ein Kamerabild etwas später ankommt.
+    // Nach langen Lücken keine Bilder nachholen.
+    this.nextDraw ??= now
+    if (now + 1 < this.nextDraw) return
+    this.nextDraw = Math.max(this.nextDraw, now - INTERVAL_MS / 2) + INTERVAL_MS
     const c = this.canvas
     if (!this.rec) {
       const k = LONG / Math.max(video.videoWidth, video.videoHeight)
@@ -42,7 +45,8 @@ export class SetRecorder {
     const type = typeof MediaRecorder === 'undefined' ? undefined : TYPES.find(t => MediaRecorder.isTypeSupported(t))
     if (!type || !this.canvas.captureStream) { this.result = Promise.resolve(null); return }
     try {
-      this.rec = new MediaRecorder(this.canvas.captureStream(FPS), { mimeType: type, videoBitsPerSecond: BITRATE })
+      // Nur frame() begrenzt die Bildrate. Ein zweiter Takt kann fertige Bilder auslassen.
+      this.rec = new MediaRecorder(this.canvas.captureStream(), { mimeType: type, videoBitsPerSecond: BITRATE })
       this.rec.ondataavailable = e => { if (e.data.size) this.chunks.push(e.data) }
       this.rec.start(1000)
     } catch { this.result = Promise.resolve(null) }

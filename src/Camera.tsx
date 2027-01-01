@@ -1,11 +1,11 @@
 import type { PoseLandmarker } from '@mediapipe/tasks-vision'
 import { useEffect, useRef, useState } from 'react'
 import { RepCounter, type Frame, type P } from './lib/reps.ts'
+import { JOINTS, SkeletonOverlay } from './lib/overlay.ts'
 import { SetRecorder } from './lib/recorder.ts'
 import { LABEL, type Kind } from './lib/rules.ts'
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24]]
-const JOINTS = [11, 12, 13, 14, 15, 16, 23, 24]
 
 async function loadPose(): Promise<PoseLandmarker> {
   const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision')
@@ -48,6 +48,7 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
       } catch { /* ohne Ton geht es auch */ }
       navigator.vibrate?.(40)
     }
+    const overlay = new SkeletonOverlay()
     const draw = (pts: P[] | undefined, w: number, h: number) => {
       const c = canvas.current, x = c?.getContext('2d')
       if (!c || !x) return
@@ -93,7 +94,7 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
         const before = counter.current.count
         const f = counter.current.update(r.landmarks[0], r.worldLandmarks[0], now)
         if (f.count > before) beep()
-        draw(r.landmarks[0], v.videoWidth, v.videoHeight)
+        draw(overlay.update(r.landmarks[0], now), v.videoWidth, v.videoHeight)
         recorder.current.frame(v, canvas.current, front, f.tracked, now)
         const k = `${f.count}|${f.hint}|${Math.round(f.depth * 20)}`
         if (k !== key) { key = k; setFrame(f) }

@@ -27,7 +27,7 @@ const MIN_DOWN_MS = 200, MAX_REP_MS = 10000 // kürzer ist ein Messfehler, läng
 export type Frame = { count: number; hint: string; /** 0 = gestreckt, 1 = tief bzw. oben */ depth: number; tracked: boolean }
 type Arm = readonly number[]
 /** Startposition des Liegestützes: Armhöhe in Metern, Höhe von Schultern und Händen im Bild, Zeitpunkt. */
-type Top = { reach: number; shoulder: number; wrist: number; t: number }
+type Top = { reach: number; shoulder: number; wrist: number; hands: Partial<Record<number, P>>; t: number }
 
 const mean = (arms: Arm[], f: (a: Arm) => number) => arms.reduce((s, a) => s + f(a), 0) / arms.length
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
@@ -57,6 +57,7 @@ export class RepCounter {
   private push(img: P[], world: P[], arms: Arm[], t: number): Frame {
     const shoulder = mean(arms, a => img[a[0]].y), wrist = mean(arms, a => img[a[2]].y)
     if (wrist < shoulder) return this.lost('In die Liegestützposition', t)
+    const gap = t - this.seenAt
     const first = this.smooth === null, k = this.mix(t), s = this.elbow(world, arms, k, t)
     const height = mean(arms, a => world[a[2]].y - world[a[0]].y)
     this.reach = first ? height : this.reach + (height - this.reach) * k
@@ -67,31 +68,48 @@ export class RepCounter {
     const rel = top ? (this.reach / top.reach + 1 - drop - lift) / 2 : 1
     // Beim Liegestütz sinkt der Körper und die Hände bleiben stehen. Beim Winken oder Hinknien ist es umgekehrt.
     const body = drop > 0.2 && drop > lift * 0.55
-    const there = body && (s <= PUSH_LOW || (rel <= SUNK && s <= SUNK_ELBOW) || (rel <= FLOOR && s <= FLOOR_ELBOW))
+    // Bei höchstens 10 Bildern/s fehlt manchmal das Bild mit gebeugten Ellbogen. Ein
+    // verdecktes Handgelenk kann dabei springen. Die andere Hand muss am Boden bleiben.
+    const deepDrop = top && gap >= 100 && gap <= GRACE_MS && drop > 0.4 && rel <= FLOOR && arms.some(([, , i]) => {
+      const hand = top.hands[i]
+      return hand && Math.hypot(img[i].x - hand.x, img[i].y - hand.y) < size * 0.12
+    })
+    const there = body && (s <= PUSH_LOW || (rel <= SUNK && s <= SUNK_ELBOW)
+      || (rel <= FLOOR && s <= FLOOR_ELBOW) || deepDrop)
 
     if (this.armed && t - top!.t > MAX_REP_MS) this.armed = this.deep = false
     const back = this.armed && rel >= RAISED && Math.abs(drop) < 0.35 && Math.abs(lift) < 0.35
     const long = s >= STRETCHED || (back && rel >= 0.88 && s >= 115)
+    // Nach einem Perspektivwechsel kann die Schulter tiefer im Bild stehen.
+    // Bei voller Armhöhe und gestreckten Armen schon vor dem Absenken neu einmessen.
+    const realign = this.armed && !this.deep && drop >= 0.35 && Math.abs(lift) < 0.15
+      && rel >= RAISED && this.reach >= top!.reach
     if (!long) this.away = null
     else if (!back && !there) this.away ??= t
     // Wer länger mit gestreckten Armen woanders ist, hat sich umgesetzt oder steht auf: neu anfangen. Gezählt wird dann
     // nur, wenn die Schultern wieder oben sind (Hände umgesetzt, Klatsch-Liegestütz).
-    const moved = long && !back && !there && this.reach >= MIN_REACH && (!this.armed || t - this.away! > MOVED_MS)
-    if (moved || (long && back)) {
+    const moved = long && !back && !there && this.reach >= MIN_REACH && (!this.armed || realign || t - this.away! > MOVED_MS)
+    const atTop = moved || (long && back)
+    if (atTop) {
       this.away = null
       if (this.deep && Math.abs(drop) < 0.35 && t - top!.t > MIN_DOWN_MS) this.hit(t)
       this.shallow = this.deep || moved ? 0 : this.shallow + (this.low < RAISED + 0.1 ? 1 : 0)
       this.low = 1
       // Gemerkt wird der höchste Punkt dieser Startposition. Er verfällt langsam, falls er ein Ausreißer war.
       if (back && !this.deep) top!.reach *= 0.95 ** ((t - top!.t) / 1000)
-      if (!back || this.deep || this.reach >= top!.reach) this.top = { reach: this.reach, shoulder, wrist, t }
-      else top!.t = t
+      if (!back || this.deep || this.reach >= top!.reach) {
+        const hands: Top['hands'] = {}
+        for (const [, , i] of arms) hands[i] = img[i]
+        this.top = { reach: this.reach, shoulder, wrist, hands, t }
+      } else top!.t = t
       this.armed = true
       this.deep = false
-    } else if (this.armed && there) this.deep = true
-    if (drop > 0.1) this.low = Math.min(this.low, rel)
+    } else if (this.armed) {
+      if (there) this.deep = true
+      if (drop > 0.1) this.low = Math.min(this.low, rel)
+    }
 
-    const depth = clamp(body ? Math.max((STRETCHED - s) / (STRETCHED - PUSH_LOW), (1 - rel) / (1 - SUNK)) : 0)
+    const depth = clamp(body && !atTop ? Math.max((STRETCHED - s) / (STRETCHED - PUSH_LOW), (1 - rel) / (1 - SUNK)) : 0)
     const hint = this.deep ? 'Hochdrücken' : depth > 0.35 ? 'Tiefer'
       : shoulder < 0.02 || wrist > 1 ? CLOSE
       : upright(img, world) ? 'In die Liegestützposition'
