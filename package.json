@@ -1,0 +1,27 @@
+{
+  "name": "challenge-2027",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/assets.mjs",
+    "dev": "npm run assets && vite",
+    "build": "npm run assets && tsc --noEmit && vite build",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource/dela-gothic-one": "^6.0.1",
+    "@fontsource/zen-kaku-gothic-new": "^6.0.1",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.4.6"
+  }
+}

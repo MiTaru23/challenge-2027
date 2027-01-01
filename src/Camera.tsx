@@ -1,0 +1,127 @@
+import type { PoseLandmarker } from '@mediapipe/tasks-vision'
+import { useEffect, useRef, useState } from 'react'
+import { RepCounter, type Frame, type P } from './lib/reps.ts'
+import { LABEL, type Kind } from './lib/rules.ts'
+
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24]]
+const JOINTS = [11, 12, 13, 14, 15, 16, 23, 24]
+
+async function loadPose(): Promise<PoseLandmarker> {
+  const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision')
+  const base = new URL('./mp/', document.baseURI).href
+  const files = await FilesetResolver.forVisionTasks(base + 'wasm')
+  const make = (delegate: 'GPU' | 'CPU') => PoseLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: base + 'pose_landmarker_lite.task', delegate }, runningMode: 'VIDEO', numPoses: 1,
+  })
+  return make('GPU').catch(() => make('CPU'))
+}
+
+const camError = (e: unknown) => {
+  const n = (e as Error).name
+  return n === 'NotAllowedError' ? 'Die Kamera ist blockiert. Erlaube sie in den Browser-Einstellungen für diese Seite.'
+    : n === 'NotFoundError' ? 'Keine Kamera gefunden. Trag den Satz von Hand ein.'
+    : `Die Kamera startet nicht: ${(e as Error).message}`
+}
+
+export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind; already: number; target: number; onClose: () => void; onSave: (n: number) => Promise<void> }) {
+  const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null)
+  const audio = useRef<AudioContext | null>(null)
+  const [front, setFront] = useState(true)
+  const [frame, setFrame] = useState<Frame>({ count: 0, hint: 'Lade Erkennung …', depth: 0, tracked: false })
+  const [minus, setMinus] = useState(0)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const counter = useRef<RepCounter>(null!)
+  counter.current ??= new RepCounter(kind)
+
+  useEffect(() => {
+    let off = false, raf = 0, stream: MediaStream | undefined, pose: PoseLandmarker | undefined, lock: WakeLockSentinel | undefined
+    const beep = () => {
+      try {
+        const a = (audio.current ??= new AudioContext()), o = a.createOscillator(), g = a.createGain()
+        o.frequency.value = 880; g.gain.setValueAtTime(0.25, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.15)
+        o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.15)
+      } catch { /* ohne Ton geht es auch */ }
+      navigator.vibrate?.(40)
+    }
+    const draw = (pts: P[] | undefined, w: number, h: number) => {
+      const c = canvas.current, x = c?.getContext('2d')
+      if (!c || !x) return
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
+      x.clearRect(0, 0, w, h)
+      if (!pts) return
+      const ok = (i: number) => (pts[i].visibility ?? 1) > 0.5, u = Math.max(w, h) / 160
+      x.lineCap = 'round'
+      for (const [color, width] of [['#0b0b0b', u * 2.4], ['#ffffff', u * 1.2]] as const) {
+        x.strokeStyle = color; x.lineWidth = width; x.beginPath()
+        for (const [a, b] of BONES) if (ok(a) && ok(b)) { x.moveTo(pts[a].x * w, pts[a].y * h); x.lineTo(pts[b].x * w, pts[b].y * h) }
+        x.stroke()
+      }
+      for (const i of JOINTS) if (ok(i)) {
+        x.beginPath(); x.arc(pts[i].x * w, pts[i].y * h, u * 2, 0, 7)
+        x.fillStyle = '#ff3b1f'; x.fill(); x.lineWidth = u * 0.7; x.strokeStyle = '#0b0b0b'; x.stroke()
+      }
+    }
+    ;(async () => {
+      try {
+        if (!navigator.mediaDevices) throw new Error('Der Browser gibt die Kamera nur über https frei.')
+        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: front ? 'user' : 'environment', width: { ideal: 960 }, height: { ideal: 720 } } })
+        if (off) return s.getTracks().forEach(t => t.stop())
+        stream = s
+        const v = video.current!
+        v.srcObject = s
+        await v.play()
+      } catch (e) { if (!off) setError(camError(e)); return }
+      navigator.wakeLock?.request('screen').then(l => { if (off) void l.release(); else lock = l }, () => {})
+      try {
+        const p = await loadPose()
+        if (off) return p.close()
+        pose = p
+      } catch (e) { if (!off) setError(`Die Erkennung lädt nicht: ${(e as Error).message}`); return }
+      let lastTime = -1, key = ''
+      const tick = () => {
+        if (off) return
+        raf = requestAnimationFrame(tick)
+        const v = video.current!
+        if (v.currentTime === lastTime || !v.videoWidth) return
+        lastTime = v.currentTime
+        const now = performance.now(), r = pose!.detectForVideo(v, now)
+        const before = counter.current.count
+        const f = counter.current.update(r.landmarks[0], r.worldLandmarks[0], now)
+        if (f.count > before) beep()
+        draw(r.landmarks[0], v.videoWidth, v.videoHeight)
+        const k = `${f.count}|${f.hint}|${Math.round(f.depth * 20)}`
+        if (k !== key) { key = k; setFrame(f) }
+      }
+      tick()
+    })()
+    return () => { off = true; cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); pose?.close(); void lock?.release() }
+  }, [front])
+
+  const n = Math.max(0, frame.count - minus)
+  const left = Math.max(0, target - already - n)
+  const finish = async () => {
+    if (!n) return onClose()
+    setBusy(true)
+    try { await onSave(n) } catch (e) { setError(`Nicht gespeichert: ${(e as Error).message}`); setBusy(false) }
+  }
+  return (
+    <main className="cam" onPointerDown={() => { audio.current ??= new AudioContext(); void audio.current.resume() }}>
+      <div className={`view${front ? ' mirror' : ''}`}>
+        <video ref={video} playsInline muted />
+        <canvas ref={canvas} />
+        <div className="depth" aria-hidden="true"><i style={{ height: `${frame.depth * 100}%` }} /></div>
+      </div>
+      <div className="panel count">
+        <p className="num" aria-live="polite"><b key={n}>{n}</b><span>{LABEL[kind]}, {left ? `noch ${left}` : 'Tagesziel geschafft'}</span></p>
+        <p className="hint">{error || frame.hint}</p>
+        <div className="acts">
+          <button className="go" disabled={busy} onClick={finish}>{n ? 'Satz speichern' : 'Zurück'}</button>
+          <button disabled={!n} onClick={() => setMinus(minus + 1)} aria-label="Eine Wiederholung abziehen">−1</button>
+          <button onClick={() => { setError(''); setFront(!front) }}>Kamera drehen</button>
+        </div>
+        {n > 0 && <button className="quiet" onClick={onClose}>Verwerfen</button>}
+      </div>
+    </main>
+  )
+}

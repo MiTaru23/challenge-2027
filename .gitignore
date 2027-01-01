@@ -1,0 +1,4 @@
+node_modules
+dist
+public/mp/wasm
+*.local.sql
