@@ -1,6 +1,7 @@
 import type { PoseLandmarker } from '@mediapipe/tasks-vision'
 import { useEffect, useRef, useState } from 'react'
 import { RepCounter, type Frame, type P } from './lib/reps.ts'
+import { SetRecorder } from './lib/recorder.ts'
 import { LABEL, type Kind } from './lib/rules.ts'
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24]]
@@ -19,11 +20,11 @@ async function loadPose(): Promise<PoseLandmarker> {
 const camError = (e: unknown) => {
   const n = (e as Error).name
   return n === 'NotAllowedError' ? 'Die Kamera ist blockiert. Erlaube sie in den Browser-Einstellungen für diese Seite.'
-    : n === 'NotFoundError' ? 'Keine Kamera gefunden. Trag den Satz von Hand ein.'
+    : n === 'NotFoundError' ? 'Keine Kamera gefunden. Öffne die Seite am Handy.'
     : `Die Kamera startet nicht: ${(e as Error).message}`
 }
 
-export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind; already: number; target: number; onClose: () => void; onSave: (n: number) => Promise<void> }) {
+export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind; already: number; target: number; onClose: () => void; onSave: (n: number, video: Blob | null) => Promise<void> }) {
   const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null)
   const audio = useRef<AudioContext | null>(null)
   const [front, setFront] = useState(true)
@@ -33,6 +34,9 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
   const [busy, setBusy] = useState(false)
   const counter = useRef<RepCounter>(null!)
   counter.current ??= new RepCounter(kind)
+  const recorder = useRef<SetRecorder>(null!)
+  recorder.current ??= new SetRecorder()
+  useEffect(() => () => { void recorder.current.stop() }, [])
 
   useEffect(() => {
     let off = false, raf = 0, stream: MediaStream | undefined, pose: PoseLandmarker | undefined, lock: WakeLockSentinel | undefined
@@ -82,14 +86,15 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
       const tick = () => {
         if (off) return
         raf = requestAnimationFrame(tick)
-        const v = video.current!
-        if (v.currentTime === lastTime || !v.videoWidth) return
+        const v = video.current
+        if (!v || v.currentTime === lastTime || !v.videoWidth) return
         lastTime = v.currentTime
         const now = performance.now(), r = pose!.detectForVideo(v, now)
         const before = counter.current.count
         const f = counter.current.update(r.landmarks[0], r.worldLandmarks[0], now)
         if (f.count > before) beep()
         draw(r.landmarks[0], v.videoWidth, v.videoHeight)
+        recorder.current.frame(v, canvas.current, front, f.tracked, now)
         const k = `${f.count}|${f.hint}|${Math.round(f.depth * 20)}`
         if (k !== key) { key = k; setFrame(f) }
       }
@@ -103,7 +108,7 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
   const finish = async () => {
     if (!n) return onClose()
     setBusy(true)
-    try { await onSave(n) } catch (e) { setError(`Nicht gespeichert: ${(e as Error).message}`); setBusy(false) }
+    try { await onSave(n, await recorder.current.stop()) } catch (e) { setError(`Nicht gespeichert: ${(e as Error).message}`); setBusy(false) }
   }
   return (
     <main className="cam" onPointerDown={() => { audio.current ??= new AudioContext(); void audio.current.resume() }}>
@@ -116,7 +121,7 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
         <p className="reps" aria-live="polite"><b>{n}</b> {LABEL[kind]}, {left ? `noch ${left}` : 'Tagesziel geschafft'}</p>
         <p className="hint">{error || frame.hint}</p>
         <div className="acts">
-          <button className="go" disabled={busy} onClick={finish}>{n ? 'Satz speichern' : 'Zurück'}</button>
+          <button className="go" disabled={busy} onClick={finish}>{busy ? 'Lädt hoch …' : n ? 'Satz speichern' : 'Zurück'}</button>
           <button disabled={!n} onClick={() => setMinus(minus + 1)} aria-label="Eine Wiederholung abziehen">−1</button>
           <button onClick={() => { setError(''); setFront(!front) }}>Kamera drehen</button>
         </div>

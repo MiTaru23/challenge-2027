@@ -1,6 +1,6 @@
 import { DAYS } from './lib/rules.ts'
 
-export type Climber = { slot: number; name: string; level: number; out: number | null; done: boolean; me: boolean }
+export type Climber = { slot: number; name: string; level: number; out: number | null; done: boolean; me: boolean; face?: string }
 const W = 64, RISE = 38, R = 21, H = 430
 
 /** Farben von Wettkampf-Hantelscheiben, eine pro Person. */
@@ -16,6 +16,7 @@ export function Scene({ today, climbers, progress }: { today: number; climbers: 
   const top = sy(today), full = (H - top) * Math.min(1, progress)
   return (
     <svg className="stairs" viewBox={`0 0 448 ${H}`} preserveAspectRatio="xMinYMax slice" role="img" aria-label={`Treppe, heute Stufe ${today}: ${label}`}>
+      <clipPath id="face"><circle r="16.5" /></clipPath>
       {steps.map(n => {
         const x = sx(n), y = sy(n)
         if (n > today) return <path key={n} d={`M${x} ${y + RISE}V${y}H${x + W}`} fill="none" stroke="#4a4a4a" strokeWidth="1.5" />
@@ -36,11 +37,13 @@ export function Scene({ today, climbers, progress }: { today: number; climbers: 
           <g key={c.slot} className="plate" style={{ transform: `translate(${x}px, ${y}px)` }}>
             {c.out
               ? <rect x={-R} y={-9} width={R * 2} height={9} rx={2} fill={color} opacity=".55" />
-              : <g className="roll" style={{ transform: `translateY(${-R}px) rotate(${c.level * 175}deg)` }}>
+              : <g className="roll" style={{ transform: `translateY(${-R}px) rotate(${c.level * 360}deg)` }}>
                 <circle r={R} fill={color} stroke="#000" strokeWidth="2" />
-                <circle r="13.5" fill="none" stroke="#000" strokeOpacity=".3" strokeWidth="1.5" />
-                <path d="M-4 -17H4M-4 17H4" stroke="#000" strokeWidth="3" strokeLinecap="round" />
-                <circle r="4" fill="#000" />
+                {c.face
+                  ? <image href={c.face} x="-16.5" y="-16.5" width="33" height="33" clipPath="url(#face)" />
+                  : <><circle r="13.5" fill="none" stroke="#000" strokeOpacity=".3" strokeWidth="1.5" />
+                    <path d="M-4 -17H4M-4 17H4" stroke="#000" strokeWidth="3" strokeLinecap="round" />
+                    <circle r="4" fill="#000" /></>}
               </g>}
             {c.name && <text x={edge ? 10 - W / 2 - (k - (same.length - 1) / 2) * 14 : 0} y={(c.out ? -18 : -R * 2 - 10) - k * 18} textAnchor={edge ? 'start' : 'middle'} fontSize="15" fontWeight="600" fill={c.out ? '#a0a0a0' : '#fff'}>{c.name}</text>}
           </g>
