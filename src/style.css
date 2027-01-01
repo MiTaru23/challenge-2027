@@ -69,11 +69,24 @@ header p { color: var(--dim); }
 .sets li > p { width: 100%; }
 .notice .acts { margin-top: 10px; }
 footer { color: var(--dim); font-size: 16px; display: grid; gap: 14px; justify-items: start; }
-dialog { border: 0; border-radius: 14px; background: #1a1a1a; color: inherit; padding: 24px; width: min(360px, calc(100vw - 32px)); }
-dialog::backdrop { background: rgb(0 0 0 / .75); }
-.person[open] { display: grid; gap: 20px; width: min(480px, calc(100vw - 24px)); max-height: 88vh; overflow-y: auto; }
-.who { display: flex; align-items: center; gap: 14px; }
-.who h2 { flex: 1; font-size: 24px; }
+/* Am Handy ein Blatt am unteren Rand, am großen Bildschirm ein Fenster in der Mitte */
+body:has(dialog[open]) { overflow: hidden; }
+dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 85vh; max-height: 85dvh; margin: 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: #1a1a1a; color: inherit; overflow-y: auto; overscroll-behavior: contain; outline: none; }
+dialog::backdrop { background: rgb(0 0 0 / .8); }
+.sheet { min-height: 46vh; display: grid; align-content: start; gap: 20px; padding: 0 var(--gut) max(28px, env(safe-area-inset-bottom)); }
+.sheet button { background: #303030; }
+.sheet button:hover { background: #404040; }
+.who { position: sticky; top: 0; z-index: 1; background: #1a1a1a; display: flex; align-items: center; gap: 12px; padding: 20px 0 4px; }
+.who > div { flex: 1; }
+.who p { font-size: 16px; }
+.who button { padding: 0 12px; }
+.who h2 { font-size: 24px; overflow-wrap: anywhere; }
+.who .face { width: 56px; height: 56px; }
+.who .face img { width: 47px; height: 47px; }
+@media (min-width: 600px) {
+  dialog { inset: 0; margin: auto; width: 480px; height: fit-content; border-radius: 16px; }
+  .sheet { min-height: 0; padding-inline: 24px; }
+}
 .wait { min-height: 60vh; display: grid; place-content: center; gap: 14px; text-align: center; padding: 20px; color: var(--dim); }
 
 .cam { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; }

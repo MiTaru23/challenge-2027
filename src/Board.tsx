@@ -51,6 +51,8 @@ export function Board({ store, data, reload, error, demo }: { store: Store; data
     return <Camera kind={kind} already={(me.days.get(day) ?? NONE)[kind]} target={goal(day)[kind]} onClose={() => setCamera(null)}
       onSave={async (n, video) => { await save(day, kind, n, video); setCamera(null) }} />
   }
+  const stateOf = (p: (typeof people)[number]) => p.st.out ? `raus an Tag ${p.st.out}` : p.st.doneToday ? 'heute fertig'
+    : p.st.missing.length ? 'trägt noch nach' : `heute ${p.now.push}/${g.push} und ${p.now.pull}/${g.pull}`
   const shown = people.find(p => p.id === open)
   const mine = data.entries.filter(e => e.user_id === data.me && (e.day === iso || backfill))
 
@@ -89,7 +91,7 @@ export function Board({ store, data, reload, error, demo }: { store: Store; data
           <li key={p.id} className={p.st.out ? 'out' : ''}><button onClick={() => setOpen(p.id)}>
             <Face slot={p.slot} src={p.face} />
             <strong>{p.me ? `${p.name} (du)` : p.name}</strong>
-            <span className="state">{p.st.out ? `raus an Tag ${p.st.out}` : p.st.doneToday ? 'heute fertig' : p.st.missing.length ? 'trägt noch nach' : `heute ${p.now.push}/${g.push} und ${p.now.pull}/${g.pull}`}</span>
+            <span className="state">{stateOf(p)}</span>
             <span className="sum">{nf(p.st.sum.push)} Liegestütze, {nf(p.st.sum.pull)} Klimmzüge</span>
           </button></li>))}</ul>
       </section>
@@ -113,7 +115,7 @@ export function Board({ store, data, reload, error, demo }: { store: Store; data
 
       <footer><p>{demo ? 'Vorführung mit erfundenen Ständen, hier wird nichts gespeichert.' : `Videos werden nach ${KEEP_DAYS} Tagen gelöscht. Speicher: ${Math.round(data.used / 1e6)} von ${QUOTA / 1e6} MB.`}</p>
         {!demo && <button onClick={() => sb.auth.signOut()}>Ausloggen</button>}</footer>
-      {shown && <Person store={store} name={shown.name} slot={shown.slot} face={shown.face} me={shown.me} iso={iso}
+      {shown && <Person store={store} name={shown.name} state={stateOf(shown)} slot={shown.slot} face={shown.face} me={shown.me} iso={iso}
         entries={data.entries.filter(e => e.user_id === shown.id)} onClose={() => setOpen(null)} onChange={reload} />}
     </main>
   )

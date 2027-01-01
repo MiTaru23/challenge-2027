@@ -39,13 +39,13 @@ async function shrink(file: File): Promise<Blob> {
   return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('Bild nicht lesbar'))), 'image/jpeg', 0.85))
 }
 
-export function Person({ store, name, slot, face, me, iso, entries, onClose, onChange }: {
-  store: Store; name: string; slot: number; face?: string; me: boolean; iso: string; entries: Entry[]; onClose: () => void; onChange: () => Promise<void>
+export function Person({ store, name, state, slot, face, me, iso, entries, onClose, onChange }: {
+  store: Store; name: string; state: string; slot: number; face?: string; me: boolean; iso: string; entries: Entry[]; onClose: () => void; onChange: () => Promise<void>
 }) {
   const ref = useRef<HTMLDialogElement>(null), pick = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { ref.current?.showModal() }, [])
+  useEffect(() => { ref.current?.showModal(); ref.current?.focus() }, [])
   const upload = async (f?: File) => {
     if (!f) return
     setBusy(true); setError('')
@@ -53,12 +53,14 @@ export function Person({ store, name, slot, face, me, iso, entries, onClose, onC
     setBusy(false)
   }
   return (
-    <dialog ref={ref} className="person" onClose={onClose} aria-label={name}>
-      <div className="who"><Face slot={slot} src={face} /><h2>{name}</h2><button onClick={onClose}>Zu</button></div>
+    <dialog ref={ref} className="person" tabIndex={-1} onClose={onClose} onClick={e => { if (e.target === ref.current) onClose() }} aria-label={name}>
+      <div className="sheet">
+      <div className="who"><Face slot={slot} src={face} /><div><h2>{name}</h2><p className="dim">{state}</p></div><button onClick={onClose}>Schließen</button></div>
       {me && <><input ref={pick} id="avatar" type="file" accept="image/*" hidden onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
         <button disabled={busy} onClick={() => pick.current?.click()}>{busy ? 'Speichert …' : face ? 'Profilbild ändern' : 'Profilbild hinzufügen'}</button></>}
       {error && <p role="alert" className="error">{error}</p>}
       {entries.length ? <Sets store={store} entries={entries} iso={iso} /> : <p className="dim">Kein Satz in den letzten {KEEP_DAYS} Tagen.</p>}
+      </div>
     </dialog>
   )
 }

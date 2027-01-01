@@ -19,13 +19,15 @@ export function Scene({ today, climbers, progress }: { today: number; climbers: 
       <clipPath id="face"><circle r="16.5" /></clipPath>
       {steps.map(n => {
         const x = sx(n), y = sy(n)
-        if (n > today) return <path key={n} d={`M${x} ${y + RISE}V${y}H${x + W}`} fill="none" stroke="#4a4a4a" strokeWidth="1.5" />
+        const day = (fill: string) => <text x={x + W / 2} y={y + 27} textAnchor="middle" fill={fill} fontSize="16" fontWeight={n === today ? 600 : 500}>{n || 'Start'}</text>
+        if (n > today) return <g key={n}><path d={`M${x} ${y + RISE}V${y}H${x + W}`} fill="none" stroke="#4a4a4a" strokeWidth="1.5" />{day('#8a8a8a')}</g>
         return (
           <g key={n}>
             <path d={`M${x} ${y}h${W + 0.5}V${H}h-${W + 0.5}Z`} fill={n === today ? '#333' : '#1d1d1d'} />
             {n === today
               ? <rect className="fill" x={x} y={top} width={W} height={H - top} fill="#fff" style={{ transform: `translateY(${H - top - full}px)` }} />
-              : n >= 0 && <text x={x + W / 2} y={y + 27} textAnchor="middle" fill="#a0a0a0" fontSize="16">{n || 'Start'}</text>}
+              : n >= 0 && day('#a0a0a0')}
+            {n === today && day(full > H - top - 22 ? '#000' : '#fff')}
           </g>
         )
       })}
