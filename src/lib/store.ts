@@ -109,7 +109,7 @@ export function live(me: string): Store {
 /** Vorführmodus (#demo, oder #demo300 für einen anderen Tag): Tag 47 mit erfundenen Ständen, speichert nichts. */
 export function demo(): Store {
   const day = Math.max(1, Math.min(DAYS, Number(location.hash.slice(5)) || 47)), iso = dayToDate(day)
-  const profiles: Profile[] = ['Milo', 'Kollege A', 'Kollege B'].map((name, slot) => ({ id: 'abc'[slot], name, slot, avatar: null }))
+  const profiles: Profile[] = ['Spieler 1', 'Kollege A', 'Kollege B'].map((name, slot) => ({ id: 'abc'[slot], name, slot, avatar: null }))
   const hist = (to: number) => new Map(Array.from({ length: to }, (_, i) => [i + 1, goal(i + 1)]))
   const daily: Data['daily'] = new Map([['a', hist(day - 1)], ['b', hist(day)], ['c', hist(Math.max(0, day - 4))]])
   let id = 0
