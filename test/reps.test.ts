@@ -156,3 +156,59 @@ test('Kniebeugen und Hampelmänner zählen nicht, wenn die Beine senkrecht unter
   }
   assert.equal(c.count, 0)
 })
+
+// Von hinten an der Türstange: Die Hände bleiben am oberen Bildrand,
+// während die Nase im Hang zu hoch geschätzt wird.
+function barPose(shoulder: number, nose: number, wrist = 0.05, torso = 0.32) {
+  const img = pose(170, 'above', { nose })
+  for (const i of [11, 12]) img[i].y = shoulder
+  for (const i of [15, 16]) img[i].y = wrist
+  for (const i of [23, 24]) img[i].y = shoulder + torso
+  return img
+}
+
+test('Klimmzug am Bildrand überbrückt ein auf die Beine gesprungenes Skelett', () => {
+  const c = new RepCounter('pull')
+  const straight = pose(170, 'above'), bent = pose(80, 'above')
+  const hang = barPose(0.27, 0.14)
+  assert.equal(c.update(hang, straight, 0).depth, 0)
+  assert.equal(c.update(barPose(0.11, 0.01), bent, 400).hint, 'Ganz ablassen')
+  for (const t of [500, 900, 1400, 1800]) {
+    const bad = c.update(barPose(0.6, 0.54, 0.58, 0.14), straight, t)
+    assert.equal(bad.tracked, false)
+    assert.equal(bad.hint, 'Ganz ablassen')
+    assert.equal(bad.count, 0)
+  }
+  assert.equal(c.update(hang, straight, 2000).count, 1)
+  assert.equal(c.update(hang, straight, 2100).count, 1)
+})
+
+test('Klimmzug braucht eine echte Aufwärtsbewegung am Bildrand', () => {
+  const c = new RepCounter('pull'), straight = pose(170, 'above')
+  const hang = barPose(0.27, 0.14)
+  c.update(hang, straight, 0)
+  c.update(barPose(0.26, 0.03), pose(80, 'above'), 300)
+  assert.equal(c.update(hang, straight, 600).count, 0)
+  assert.equal(c.update(barPose(0.62, 0.48, 0.41), straight, 700).tracked, false)
+  assert.equal(c.update(hang, straight, 900).count, 0)
+})
+
+test('Loslassen oder zu langer Ausfall bricht den Klimmzug auch nach dem Umkehrpunkt ab', () => {
+  for (const release of [false, true]) {
+    const c = new RepCounter('pull'), straight = pose(170, 'above')
+    const hang = barPose(0.27, 0.21)
+    c.update(hang, straight, 0)
+    assert.equal(c.update(barPose(0.11, 0.03), pose(75, 'above'), 300).hint, 'Ganz ablassen')
+    if (release) c.update(barPose(0.3, 0.21, 0.6), straight, 600)
+    assert.equal(c.update(hang, straight, release ? 1100 : 2500).count, 0)
+  }
+})
+
+test('Ein Bildausfall allein ersetzt den oberen Umkehrpunkt nicht', () => {
+  const c = new RepCounter('pull'), straight = pose(170, 'above')
+  const hang = barPose(0.27, 0.14)
+  c.update(hang, straight, 0)
+  c.update(undefined, undefined, 300)
+  c.update(barPose(0.11, 0.01), pose(80, 'above'), 900)
+  assert.equal(c.update(hang, straight, 1200).count, 0)
+})
