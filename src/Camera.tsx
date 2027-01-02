@@ -84,25 +84,45 @@ export function Camera({ kind, already, target, onClose, onSave }: { kind: Kind;
         pose = p
       } catch (e) { if (!off) setError(`Die Erkennung lädt nicht: ${(e as Error).message}`); return }
       let lastTime = -1, key = ''
+      // Verliert MediaPipe oben den Kopf, verfolgt es mitunter die Beine weiter.
+      // Nur für die erneute Suche den Bereich unterhalb der Hüfte im Hang ausblenden.
+      let hips = 1, looking = false, focus: HTMLCanvasElement | undefined
+      const poseInput = (v: HTMLVideoElement) => {
+        if (!looking || hips >= 0.9) return v
+        focus ??= document.createElement('canvas')
+        const w = v.videoWidth, h = v.videoHeight
+        if (focus.width !== w || focus.height !== h) { focus.width = w; focus.height = h }
+        const ctx = focus.getContext('2d')
+        if (!ctx) return v
+        ctx.drawImage(v, 0, 0)
+        ctx.fillRect(0, Math.max(0.5, hips + 0.05) * h, w, h)
+        return focus
+      }
       const tick = () => {
         if (off) return
         raf = requestAnimationFrame(tick)
         const v = video.current
         if (!v || v.currentTime === lastTime || !v.videoWidth) return
         lastTime = v.currentTime
-        const now = performance.now(), r = pose!.detectForVideo(v, now)
+        const now = performance.now(), r = pose!.detectForVideo(poseInput(v), now)
         const before = counter.current.count
         const f = counter.current.update(r.landmarks[0], r.worldLandmarks[0], now)
         if (f.count > before) beep()
-        draw(overlay.update(r.landmarks[0], now), v.videoWidth, v.videoHeight)
+        const points = r.landmarks[0]
+        if (kind === 'pull') {
+          if (f.tracked && f.depth === 0) hips = (points[23].y + points[24].y) / 2
+          looking = !f.tracked && f.depth === 1
+        }
+        draw(overlay.update(kind === 'pull' && !f.tracked ? undefined : points, now), v.videoWidth, v.videoHeight)
         recorder.current.frame(v, canvas.current, front, f.tracked, now)
         const k = `${f.count}|${f.hint}|${Math.round(f.depth * 20)}`
-        if (k !== key) { key = k; setFrame(f) }
+        // Bei der Suche bleibt der Balken auf der letzten gemessenen Höhe.
+        if (!looking && k !== key) { key = k; setFrame(f) }
       }
       tick()
     })()
     return () => { off = true; cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); pose?.close(); void lock?.release() }
-  }, [front])
+  }, [front, kind])
 
   const n = Math.max(0, frame.count - minus)
   const left = Math.max(0, target - already - n)

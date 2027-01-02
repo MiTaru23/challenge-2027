@@ -21,6 +21,9 @@ const MIN_REACH = 0.22 // Meter: darunter zeigen gestreckte Arme nicht nach unte
 const CHIN = 0.24, HANG = 0.42 // Abstand Nase unter Händen, in Torsolängen: oben bzw. im Hang
 const GRACE_MS = 350 // kurze Aussetzer der Erkennung überbrücken
 const GRACE_LOW_MS = 900 // unten im Liegestütz länger, weil Gesicht und Brust dort oft die Arme verdecken
+const GRACE_HANG_MS = 500 // Bei 5 Bildern pro Sekunde darf ein einzelnes Bild fehlen.
+const GRACE_PULL_MS = 2000 // Nur nach erkanntem oberen Umkehrpunkt, bis der Kopf wieder im Bild ist.
+const BAR_HINT = 'Handy höher ausrichten, Stange und Kopf ins Bild'
 const CLOSE = 'Handy weiter weg, Kopf und Hände ins Bild'
 const MIN_DOWN_MS = 200, MAX_REP_MS = 10000 // kürzer ist ein Messfehler, länger ist Ablegen oder Unterarmstütz
 
@@ -37,6 +40,7 @@ export class RepCounter {
   private smooth: number | null = null
   private reach = 0
   private top: Top | null = null
+  private bar: { wrist: number; torso: number; shoulder: number; edge: boolean } | null = null
   private armed = false // Startposition (Arme gestreckt) war da
   private deep = false // Umkehrpunkt war da
   private away: number | null = null // seit wann die Arme gestreckt sind, aber nicht an der alten Stelle
@@ -49,8 +53,9 @@ export class RepCounter {
 
   /** img: Bildkoordinaten (y nach unten), world: Meter, für Winkel aus jeder Kameraperspektive. */
   update(img: P[] | undefined, world: P[] | undefined, t: number): Frame {
+    if (this.bar && t - this.seenAt > (this.deep ? GRACE_PULL_MS : GRACE_HANG_MS)) this.resetPull()
     const arms = img && world ? ARMS.filter(a => a.every(i => seen(img[i]))) : []
-    if (!img || !world || !arms.length) return this.lost(this.kind === 'push' ? placement(img) : 'Arme und Schultern ins Bild', t)
+    if (!img || !world || !arms.length) return this.lost(this.kind === 'push' ? placement(img) : BAR_HINT, t)
     return this.kind === 'push' ? this.push(img, world, arms, t) : this.pull(img, world, arms, t)
   }
 
@@ -121,25 +126,51 @@ export class RepCounter {
 
   private pull(img: P[], world: P[], arms: Arm[], t: number): Frame {
     const shoulder = mean(arms, a => img[a[0]].y), wrist = mean(arms, a => img[a[2]].y)
-    const hips = (img[23].y + img[24].y) / 2, torso = Math.abs(hips - shoulder)
-    const nose = seen(img[0]) ? (img[0].y - wrist) / (torso || 1) : null
-    // Oben am Umkehrpunkt dürfen die Schultern ruhig auf Handhöhe sein, hängen muss man trotzdem.
-    if (wrist > hips) return this.lost('An die Stange hängen', t)
+    const torso = (img[23].y + img[24].y) / 2 - shoulder
+    // Wenn der Kopf oben verschwindet, setzt das Modell gelegentlich ein zweites,
+    // kleineres Skelett auf die Beine. Solche Bilder auch aus der Glättung heraushalten.
+    const bar = this.bar
+    if (torso <= 0 || (bar && (torso < bar.torso * 0.7 || torso > bar.torso * 1.6))) return this.lost(BAR_HINT, t)
+    // Nur klar gesenkte Hände bei plausibler Körperhaltung als Loslassen werten.
+    const headAbove = seen(img[0]) && shoulder - img[0].y > torso * 0.2
+    if (bar && wrist > shoulder + torso * 0.75 && (headAbove || wrist > shoulder + torso)) {
+      this.resetPull()
+      return this.lost('An die Stange hängen', t)
+    }
+    if (bar && Math.abs(wrist - bar.wrist) > bar.torso * 0.55) return this.lost(BAR_HINT, t)
+    if (wrist > shoulder + (bar ? torso * 0.15 : 0)) return this.lost('An die Stange hängen', t)
+    const nose = seen(img[0]) ? (img[0].y - wrist) / torso : null
     const s = this.elbow(world, arms, this.mix(t), t)
 
-    const there = nose !== null ? nose < CHIN : s < 85
-    const start = s >= STRETCHED && (nose ?? 1) > HANG
-    const depth = clamp(nose !== null ? (HANG - nose) / (HANG - CHIN) : (STRETCHED - s) / (STRETCHED - 85))
+    // Am oberen Bildrand schätzt das Modell von hinten die Nase oft schon im Hang
+    // auf Griffhöhe. Dann müssen die Schultern steigen und die Ellbogen gebeugt sein.
+    const edge = wrist < 0.1 && nose !== null && nose <= HANG
+    const rise = bar ? (bar.shoulder - shoulder) / bar.torso : 0
+    const reach = (shoulder - wrist) / torso
+    // Schwankt die Schätzung der Hände am Bildrand, bleibt der Griff aus dem Hang maßgeblich.
+    const hang = bar?.edge ? rise < 0.2 && (shoulder - bar.wrist) / torso > 0.6
+      : (nose ?? 1) > HANG || (edge && reach > 0.6)
+    const start = s >= STRETCHED && reach > 0.4 && hang
+    const there = bar?.edge ? rise > 0.35 && s < 115 && (nose === null || nose < CHIN)
+      : nose !== null ? nose < CHIN : s < 85
 
-    // Gezählt wird immer erst zurück in der Startposition. So zählt auch das Loslassen der Stange nicht.
+    // Erst die Rückkehr in den Hang zählt.
     if (start) {
-      if (this.armed && this.deep) this.hit(t)
-      this.armed = true
+      if (bar && this.deep) this.hit(t)
+      if (!bar?.edge || (edge && shoulder > bar.shoulder && reach > 0.6)) this.bar = { wrist, torso, shoulder, edge }
       this.deep = false
-    } else if (this.armed && there) this.deep = true
+    } else if (bar && there) this.deep = true
 
-    const hint = !this.armed ? 'Arme ganz strecken' : this.deep ? 'Ganz ablassen' : depth > 0.35 ? 'Höher' : 'Los'
+    const depth = !bar || start ? 0 : clamp(bar.edge ? rise / 0.45
+      : nose !== null ? (HANG - nose) / (HANG - CHIN) : (STRETCHED - s) / (STRETCHED - 85))
+    const hint = this.deep ? 'Ganz ablassen' : wrist < 0 ? BAR_HINT
+      : !this.bar ? 'Arme ganz strecken' : depth > 0.35 ? 'Höher' : 'Los'
     return { count: this.count, hint, depth, tracked: true }
+  }
+
+  private resetPull() {
+    this.bar = this.smooth = null
+    this.deep = false
   }
 
   /** Anteil des neuen Messwerts beim Glätten, abhängig von der Zeit seit dem letzten Bild. */
@@ -155,6 +186,9 @@ export class RepCounter {
     this.count++
   }
   private lost(hint: string, t: number): Frame {
+    if (this.bar) {
+      return { count: this.count, hint: this.deep ? 'Ganz ablassen' : hint, depth: this.deep ? 1 : 0, tracked: false }
+    }
     // Nach einem längeren Aussetzer muss die Startposition neu kommen, sonst zählt Aufstehen mit.
     if (t - this.seenAt > (this.deep && this.kind === 'push' ? GRACE_LOW_MS : GRACE_MS)) {
       this.smooth = this.top = this.away = null
